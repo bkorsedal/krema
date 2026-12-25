@@ -9,6 +9,7 @@
 #include "platform/kwinpointermotionwatcher.h"
 #include <QRect>
 #include <memory>
+#include <optional>
 
 #include <QModelIndex>
 #include <QObject>
@@ -200,6 +201,10 @@ private:
     /// outer screen edge, and refresh the input region accordingly.
     void updateEdgeTriggerWatcher();
     void checkCursorAtEdge(const QPoint &pos);
+    /// Path from @p from, just off the screen edge, across the panels' band to the dock.
+    [[nodiscard]] QRect crossingRect(const QPoint &from) const;
+    /// That path changed: it may no longer hold a resting pointer.
+    void recheckCrossing();
     void applyInputRegion();
     void updateRegionGeometry();
 
@@ -246,6 +251,9 @@ private:
     // Shared KWin script when watching the outer screen edge past panels
     std::shared_ptr<KWinPanelWatcher> m_edgeWatcher;
     QRect m_edgeStripRect;
+    // Where the pointer left the edge strip while it crosses the panels' band
+    // toward the revealed dock (see crossingRect()).
+    std::optional<QPoint> m_crossingFrom;
     bool m_watchingEdge = false;
 
     // Held shown because an app wants attention (see AttentionReveal)
