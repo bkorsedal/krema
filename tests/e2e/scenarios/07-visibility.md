@@ -374,6 +374,9 @@ hidden past the panel.
   the strip at the panel's inner edge reveals it.
 - Step 5: leaving the screen edge toward the dock grants at least 250 ms to
   cross the panel, so a 0 ms hide delay does not hide the dock mid-way.
+- A panel resizing while the show or hide delay runs does not cut it short. In
+  Dodge windows the dock still shows at once when the last overlapping window
+  goes away during either delay.
 - Visible panel-depth changes animate the displayed dock edge distance while
   the native allocation envelope remains sufficient; an open preview follows
   the displayed depth.
@@ -402,6 +405,8 @@ intermediate 8 px → 48 px motion, reversal to 8 px, surface containment
 while the native allocation envelope grows, envelope release after reversal,
 and final convergence on all four edges. It exercises the native dock bar,
 not a genuine Plasma panel, and does not cover preview movement.
+`[panel-margin][delays]` moves the dock and closes the last overlapping window
+during the delays.
 These automated stand-in cases do not cover genuine Plasma panel hide/reveal,
 48 px → 72 px → 48 px resizing, interrupted transitions, or preview
 movement. Dodge windows, step 5, and the fallback without KWin scripting

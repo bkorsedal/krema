@@ -1934,6 +1934,129 @@ TEST_CASE("Dodge dock with a border shows beside a window that touches its ends"
     }
 }
 
+// A panel that resizes re-places the dock; that must not overtake the show or
+// hide delay the pointer has started.
+TEST_CASE("Moving the resting place keeps the running show and hide delays", "[panel-margin][delays]")
+{
+    auto &pointer = fakePointer();
+    REQUIRE(pointer.isValid());
+    auto *s = app().settings.get();
+    const int showDelay = s->showDelay();
+    const int hideDelay = s->hideDelay();
+    const auto restore = qScopeGuard([s, showDelay, hideDelay] {
+        configure(1, 8);
+        s->setShowDelay(showDelay);
+        s->setHideDelay(hideDelay);
+    });
+    configure(1, 8);
+    s->setVisibilityMode(static_cast<int>(krema::DockPlatform::VisibilityMode::AutoHide));
+    s->setShowDelay(1500);
+    s->setHideDelay(1500);
+
+    auto manager = startDock();
+    REQUIRE(QTest::qWaitFor(
+        [&] {
+            auto *shell = manager->primaryShell();
+            return shell && shell->view()->isExposed() && shell->view()->screen();
+        },
+        kTimeoutMs));
+    const auto *visibility = manager->primaryShell()->view()->visibilityController();
+    const auto isVisible = [&] {
+        return visibility->isDockVisible();
+    };
+    const auto isHidden = [&] {
+        return !visibility->isDockVisible();
+    };
+    const QRect screen = manager->primaryShell()->view()->screen()->geometry();
+    const QPoint away(screen.center().x(), screen.y() + screen.height() / 4);
+    pointer.moveTo(away);
+    REQUIRE(QTest::qWaitFor(isHidden, kTimeoutMs));
+    QTest::qWait(400);
+
+    pointer.moveTo(QPoint(screen.center().x(), screen.y() + screen.height() - 1));
+    QTest::qWait(100);
+    s->setFloatingMargin(30);
+    CHECK(holdsFor(900, isHidden));
+    REQUIRE(QTest::qWaitFor(isVisible, kTimeoutMs));
+    QTest::qWait(400);
+
+    pointer.moveTo(away);
+    QTest::qWait(100);
+    s->setFloatingMargin(8);
+    CHECK(holdsFor(900, isVisible));
+    REQUIRE(QTest::qWaitFor(isHidden, kTimeoutMs));
+}
+
+// The show and hide delays are for a dock that dodges a window. Once the last
+// overlapping window is gone the dock shows at once, pointer or not.
+TEST_CASE("Dodge dock shows at once when the last overlapping window goes away during a delay", "[panel-margin][dodge][delays]")
+{
+    auto &pointer = fakePointer();
+    REQUIRE(pointer.isValid());
+    auto *s = app().settings.get();
+    const int showDelay = s->showDelay();
+    const int hideDelay = s->hideDelay();
+    const auto restore = qScopeGuard([s, showDelay, hideDelay] {
+        configure(1, 8);
+        s->setShowDelay(showDelay);
+        s->setHideDelay(hideDelay);
+    });
+    // Leaving the edge before the show delay ends starts the hide delay,
+    // although the dock is still hidden.
+    for (const bool leavesEdge : {false, true}) {
+        DYNAMIC_SECTION((leavesEdge ? "hide delay" : "show delay"))
+        {
+            configure(1, 8);
+            s->setVisibilityMode(static_cast<int>(krema::DockPlatform::VisibilityMode::DodgeWindows));
+            s->setShowDelay(50);
+            s->setHideDelay(150);
+
+            auto manager = startDock();
+            const QRect bar = restingBar(*manager, 1);
+            const auto *visibility = manager->primaryShell()->view()->visibilityController();
+            const auto isVisible = [&] {
+                return visibility->isDockVisible();
+            };
+            const auto isHidden = [&] {
+                return !visibility->isDockVisible();
+            };
+            const QRect screen = manager->primaryShell()->view()->screen()->geometry();
+            const QPoint away(screen.center().x(), screen.y() + screen.height() / 4);
+            const QPoint edge(screen.center().x(), screen.y() + screen.height() - 1);
+            pointer.moveTo(away);
+
+            auto window = std::make_unique<OrdinaryWindow>();
+            REQUIRE(window->waitForStarted());
+            REQUIRE(placeWindow(*manager, window->pid(), windowBeside(bar, 1, 20)));
+            REQUIRE(QTest::qWaitFor(isHidden, kTimeoutMs));
+            QTest::qWait(500);
+            // The pointer at the edge does start the delay.
+            pointer.moveTo(edge);
+            REQUIRE(QTest::qWaitFor(isVisible, kTimeoutMs));
+            pointer.moveTo(away);
+            REQUIRE(QTest::qWaitFor(isHidden, kTimeoutMs));
+            QTest::qWait(500);
+
+            constexpr int kLongDelayMs = 8000;
+            s->setShowDelay(kLongDelayMs);
+            s->setHideDelay(kLongDelayMs);
+            pointer.moveTo(edge);
+            QElapsedTimer delay;
+            delay.start();
+            if (leavesEdge) {
+                QTest::qWait(300);
+                pointer.moveTo(away);
+            }
+            // The window still overlaps: the delay holds.
+            REQUIRE(holdsFor(1000, isHidden));
+            window.reset();
+            REQUIRE(QTest::qWaitFor(isVisible, 2 * kLongDelayMs));
+            CHECK(delay.elapsed() < kLongDelayMs - 2000);
+            CHECK(holdsFor(1000, isVisible));
+        }
+    }
+}
+
 TEST_CASE("Auto-hide dock beside a panel reveals from the screen edge without stealing panel clicks, or from the dock position", "[panel-margin][reveal]")
 {
     // Needs KWin's fake-input protocol to move the pointer and click. Keep one
